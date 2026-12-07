@@ -1,0 +1,10 @@
+#!/bin/sh
+# /usr/bin/python3 usually has the system GTK bindings; override with WALLSCOUT_PYTHON.
+here=$(dirname "$(readlink -f "$0")")/..
+py=${WALLSCOUT_PYTHON:-/usr/bin/python3}
+# A link named wallpaper-review opens the window directly.
+if [ "${0##*/}" = wallpaper-review ] || [ "$1" = review ]; then
+    [ "$1" = review ] && shift
+    exec "$py" -I -B "$here/review.py" "$@"
+fi
+exec "$py" -I -B "$here/wallscout.py" "$@"

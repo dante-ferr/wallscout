@@ -14,7 +14,7 @@ Then say: "follow the instructions".
 
 ## Requirements
 
-Linux, Python 3.9+, ImageMagick, GTK 4, PyGObject. On Arch: `sudo pacman -S imagemagick gtk4 python-gobject`.
+Linux, Python 3.9+, ImageMagick 7, GTK 4.8+, PyGObject. Some distributions still package ImageMagick 6, which will not work: check that the `magick` command exists. On Arch: `sudo pacman -S imagemagick gtk4 python-gobject`.
 
 ## Commands
 
@@ -24,6 +24,7 @@ Linux, Python 3.9+, ImageMagick, GTK 4, PyGObject. On Arch: `sudo pacman -S imag
 | `bin/wallscout dislike neon` | remember a dislike |
 | `bin/wallscout forget neon` | remove it |
 | `bin/wallscout prefs` | show preferences |
+| `bin/wallscout screen --horizontal 3440x1440 --ratios 21x9 --vertical none` | set resolution, ratios and orientations |
 | `bin/wallscout tone --max-luma 0.42 --max-contrast 0.22` | only darker, softer images |
 | `bin/wallscout review` | review, then install the approved ones |
 
@@ -36,6 +37,8 @@ ln -s "$PWD/bin/wallscout" ~/.local/bin/wallscout
 ```
 
 ## Your data
+
+The agent asks once which orientations, resolutions and ratios you want, and saves the answers.
 
 Preferences and rejections are stored in `<your collection>/.wallscout/`, never in this repository. The collection is `$WALLSCOUT_ROOT`, else walltag's `wallpaper_root`, else `~/Pictures/Wallpapers`.
 

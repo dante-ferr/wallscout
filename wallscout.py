@@ -34,12 +34,15 @@ PREFERENCES = DATA / "preferences.json"
 REJECTED = DATA / "rejected.txt"  # Wallhaven ids never to fetch again
 REVIEW = os.environ.get("WALLSCOUT_REVIEW", "~/Pictures/wallpaper-review")
 API = "https://wallhaven.cc/api/v1/search?"
-RATIOS = {"horizontal": "16x9,16x10", "vertical": "9x16,10x16"}
+RATIOS = {"horizontal": ["16x9", "16x10"], "vertical": ["9x16", "10x16"]}
+SIZES = {"horizontal": [2560, 1440], "vertical": [1440, 2560]}  # width, height
 EXT = {"image/jpeg": "jpg", "image/png": "png"}
 DEFAULTS = {
     "likes": [],
     "dislikes": [],
-    "min_resolution": [2560, 1440],  # long side, short side
+    # null: not asked yet; false: not wanted; else {"min_resolution": [w, h], "ratios": [...]}
+    "horizontal": None,
+    "vertical": None,
     "tone": {"min_luma": 0.0, "max_luma": 1.0, "max_contrast": 1.0},
 }
 
@@ -62,9 +65,31 @@ def save_preferences(prefs):
     write_atomic(PREFERENCES, json.dumps(prefs, indent=2, ensure_ascii=False) + "\n")
 
 
-def min_size(orientation):
-    long, short = preferences()["min_resolution"]
-    return (long, short) if orientation == "horizontal" else (short, long)
+def screen_settings(orientation):
+    """What was saved for this orientation, else the defaults."""
+    prefs = preferences()
+    if prefs[orientation]:
+        return prefs[orientation]
+    size = SIZES[orientation]
+    if "min_resolution" in prefs:  # saved by an earlier version: long side, short side
+        size = sorted(prefs["min_resolution"], reverse=orientation == "horizontal")
+    return {"min_resolution": size, "ratios": RATIOS[orientation]}
+
+
+def resolution(text):
+    if text == "none":
+        return False
+    match = re.fullmatch(r"([1-9]\d*)x([1-9]\d*)", text)
+    if not match:
+        raise argparse.ArgumentTypeError(f"expected WIDTHxHEIGHT or none, got {text!r}")
+    return [int(match[1]), int(match[2])]
+
+
+def ratio_list(text):
+    ratios = text.split(",")
+    if not all(re.fullmatch(r"[1-9]\d*x[1-9]\d*", r) for r in ratios):
+        raise argparse.ArgumentTypeError(f"expected ratios like 16x9,21x9, got {text!r}")
+    return ratios
 
 
 def wall_id(name):
@@ -135,12 +160,16 @@ def search(args):
         if getattr(args, key) is None:
             setattr(args, key, value)
     found = {}
-    for orient in args.orientation or list(RATIOS):
-        w, h = min_size(orient)
+    orientations = args.orientation or [o for o in RATIOS if prefs[o] is not False]
+    if not orientations:
+        sys.exit("both orientations are turned off; see: wallscout screen --help")
+    for orient in orientations:
+        settings = screen_settings(orient)
+        w, h = settings["min_resolution"]
         for theme in themes:
             query = urllib.parse.urlencode({
                 "q": theme["query"] + excluded, "categories": theme.get("categories", "110"), "purity": "100",
-                "atleast": f"{w}x{h}", "ratios": RATIOS[orient], "sorting": "favorites",
+                "atleast": f"{w}x{h}", "ratios": ",".join(settings["ratios"]), "sorting": "favorites",
             })
             data = json.loads(get(API + query))["data"]
             time.sleep(1.5)  # API limit is 45 requests per minute
@@ -198,7 +227,7 @@ def download(args):
         size = subprocess.run(["magick", "identify", "-format", "%w %h", f"{kind}:{dest}"],
                               capture_output=True, text=True, check=True).stdout.split()
         w, h = int(size[0]), int(size[1])
-        min_w, min_h = min_size(c["orientation"])
+        min_w, min_h = screen_settings(c["orientation"])["min_resolution"]
         if w < min_w or h < min_h:
             dest.unlink()
             print(f"rejected {name}: only {w}x{h}")
@@ -280,6 +309,22 @@ def set_tone(args):
     show(args)
 
 
+def set_screen(args):
+    prefs = preferences()
+    for orient, size, ratios in (("horizontal", args.horizontal, args.ratios),
+                                 ("vertical", args.vertical, args.vertical_ratios)):
+        if size is False:
+            prefs[orient] = False
+        elif size or ratios:
+            current = screen_settings(orient)
+            prefs[orient] = {"min_resolution": size or current["min_resolution"],
+                             "ratios": ratios or current["ratios"]}
+    if prefs["horizontal"] is not None and prefs["vertical"] is not None:
+        prefs.pop("min_resolution", None)  # replaced by the per-orientation settings
+    save_preferences(prefs)
+    show(args)
+
+
 def show(_args):
     print(json.dumps(preferences(), indent=2, ensure_ascii=False))
 
@@ -302,6 +347,12 @@ def main():
         o.set_defaults(func=opinion, list=target)
     sub.add_parser("prefs", help="show preferences").set_defaults(func=show)
     sub.add_parser("tags", help="list tags already in the collection").set_defaults(func=tags)
+    m = sub.add_parser("screen", help="set minimum resolution and ratios per orientation")
+    m.add_argument("--horizontal", type=resolution, help="minimum WIDTHxHEIGHT, or none")
+    m.add_argument("--ratios", type=ratio_list, help="horizontal ratios, such as 16x9,21x9")
+    m.add_argument("--vertical", type=resolution, help="minimum WIDTHxHEIGHT, or none")
+    m.add_argument("--vertical-ratios", type=ratio_list, help="such as 9x16,10x16")
+    m.set_defaults(func=set_screen)
     t = sub.add_parser("tone", help="set brightness and contrast limits, 0 to 1")
     s = sub.add_parser("search", help="find candidates and build contact sheets")
     for parser in (t, s):
